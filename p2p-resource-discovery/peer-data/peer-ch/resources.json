@@ -1,0 +1,18 @@
+[
+  {
+    "resource_id": "ch-model-001",
+    "name": "ITU Speech-to-Text v2",
+    "version": "2.1.0",
+    "tag": "model",
+    "description": "Multilingual speech recognition model trained on ITU telecom datasets",
+    "source_url": "https://example.ch/models/stt-v2"
+  },
+  {
+    "resource_id": "ch-dataset-001",
+    "name": "European Telecom QoS Dataset",
+    "version": "1.0.0",
+    "tag": "dataset",
+    "description": "Quality of service measurements from European telecom operators 2020-2024",
+    "source_url": "https://example.ch/datasets/eu-qos"
+  }
+]

@@ -1,0 +1,4 @@
+[
+  {"peer_id": "peer-ch", "country": "Switzerland", "url": "http://peer-ch:8001"},
+  {"peer_id": "peer-ke", "country": "Kenya", "url": "http://peer-ke:8002"}
+]

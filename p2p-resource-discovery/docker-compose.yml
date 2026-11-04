@@ -1,0 +1,54 @@
+version: "3.9"
+
+services:
+  # ── Peer A — Switzerland (Geneva, ITU HQ) ──────────────────
+  peer-ch:
+    build: .
+    container_name: peer-ch
+    environment:
+      - PEER_ID=peer-ch
+      - PEER_COUNTRY=Switzerland
+      - PEER_PORT=8001
+      - DATA_DIR=/data
+    volumes:
+      - ./peer-data/peer-ch:/data
+    ports:
+      - "8001:8001"
+    networks:
+      - p2p-net
+
+  # ── Peer B — Kenya (Nairobi) ───────────────────────────────
+  peer-ke:
+    build: .
+    container_name: peer-ke
+    environment:
+      - PEER_ID=peer-ke
+      - PEER_COUNTRY=Kenya
+      - PEER_PORT=8002
+      - DATA_DIR=/data
+    volumes:
+      - ./peer-data/peer-ke:/data
+    ports:
+      - "8002:8002"
+    networks:
+      - p2p-net
+
+  # ── Peer C — India (New Delhi) ─────────────────────────────
+  peer-in:
+    build: .
+    container_name: peer-in
+    environment:
+      - PEER_ID=peer-in
+      - PEER_COUNTRY=India
+      - PEER_PORT=8003
+      - DATA_DIR=/data
+    volumes:
+      - ./peer-data/peer-in:/data
+    ports:
+      - "8003:8003"
+    networks:
+      - p2p-net
+
+networks:
+  p2p-net:
+    driver: bridge

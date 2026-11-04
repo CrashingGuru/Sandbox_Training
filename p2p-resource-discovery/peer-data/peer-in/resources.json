@@ -1,0 +1,26 @@
+[
+  {
+    "resource_id": "in-dataset-001",
+    "name": "Indian Rural Connectivity Dataset",
+    "version": "3.0.0",
+    "tag": "dataset",
+    "description": "Mobile network coverage and quality data from rural India 2022-2024",
+    "source_url": "https://example.in/datasets/rural-connectivity"
+  },
+  {
+    "resource_id": "in-model-001",
+    "name": "Hindi ASR Model",
+    "version": "1.5.0",
+    "tag": "model",
+    "description": "Automatic speech recognition for Hindi and regional languages",
+    "source_url": "https://example.in/models/hindi-asr"
+  },
+  {
+    "resource_id": "in-agent-001",
+    "name": "Spectrum Allocation Agent",
+    "version": "2.0.0",
+    "tag": "agent",
+    "description": "AI agent for optimizing radio spectrum allocation across Indian telecom circles",
+    "source_url": "https://example.in/agents/spectrum-alloc"
+  }
+]
