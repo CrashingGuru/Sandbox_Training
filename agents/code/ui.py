@@ -58,7 +58,7 @@ with col2:
 if go and q.strip():
     t0 = time.time()
     with st.spinner("Retrieving + generating..."):
-        out = app.invoke({"question": q.strip(), "context": "", "answer": ""})
+        out = app.invoke({"question": q.strip(), "context": "", "answer": "","k":int(k)})
     dt = time.time() - t0
 
     st.session_state.history.append({"q": q.strip(), "a": out["answer"]})
