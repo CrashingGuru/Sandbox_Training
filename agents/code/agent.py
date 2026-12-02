@@ -45,11 +45,16 @@ class S(TypedDict):
 
 def retrieve(state: S) -> S:
     try:
-        vec  = embed([state["question"]])[0]
-        hits = qc.search(collection_name=COLL, query_vector=vec, limit=5)
+        vec = embed([state["question"]])[0]
+        res = qc.query_points(
+            collection_name=COLL,
+            query=vec,
+            limit=5,
+            with_payload=True,
+        )
         state["context"] = "\n\n---\n\n".join(
-            f"[p.{h.payload.get('page','?')}] {h.payload.get('text','')}"
-            for h in hits
+            f"[p.{p.payload.get('page','?')}] {p.payload.get('text','')}"
+            for p in res.points
         )
     except Exception as e:
         state["context"] = f"(no vector hits: {e})"
