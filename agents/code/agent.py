@@ -42,14 +42,16 @@ class S(TypedDict):
     question: str
     context:  str
     answer:   str
+    k:        int
 
 def retrieve(state: S) -> S:
+    k = state.get("k", 5)
     try:
         vec = embed([state["question"]])[0]
         res = qc.query_points(
             collection_name=COLL,
             query=vec,
-            limit=5,
+            limit=k,
             with_payload=True,
         )
         state["context"] = "\n\n---\n\n".join(
@@ -81,7 +83,7 @@ app = g.compile()
 
 if __name__ == "__main__":
     q = " ".join(sys.argv[1:]) or "Summarise scenario FM-3 in two sentences."
-    out = app.invoke({"question": q, "context": "", "answer": ""})
+    out = app.invoke({"question": q, "context": "", "answer": "", "k": 5})
     print("\n=== ANSWER ===\n")
     print(out["answer"])
     print("\n=== TOP CONTEXT (first 400 chars) ===\n")
