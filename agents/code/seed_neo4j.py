@@ -16,7 +16,7 @@ Determinism: chunk id = sha1(source + chunk-index), so re-runs update in place
 instead of duplicating. Entities use slugified IDs; aliases merge onto the
 canonical node.
 """
-import sys, os, re, json, hashlib, argparse
+import sys, os, re, json, hashlib, argparse, uuid
 from pathlib import Path
 from typing import List, Dict, Tuple
 import httpx
@@ -74,8 +74,11 @@ def slug(s: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_").lower()
     return s[:80] or "unknown"
 
+_CHUNK_NS = uuid.UUID("6ba7b811-9dad-11d1-80b4-00c04fd430c8")  # RFC-4122 DNS namespace
+
 def chunk_id(source: str, idx: int) -> str:
-    return hashlib.sha1(f"{source}|{idx}".encode()).hexdigest()
+    """Deterministic UUID5 — Qdrant requires UUID or unsigned int."""
+    return str(uuid.uuid5(_CHUNK_NS, f"{source}|{idx}"))
 
 def embed(texts: List[str]) -> List[List[float]]:
     r = httpx.post(f"{TEI}/embeddings",
