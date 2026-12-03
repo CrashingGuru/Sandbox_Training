@@ -39,10 +39,11 @@ def embed(texts: List[str]) -> List[List[float]]:
     return [d["embedding"] for d in r.json()["data"]]
 
 class S(TypedDict):
-    question: str
-    context:  str
-    answer:   str
-    k:        int
+    question:    str
+    context:     str
+    answer:      str
+    k:           int
+    entity_ids:  list
 
 def retrieve(state: S) -> S:
     k = state.get("k", 5)
@@ -58,8 +59,20 @@ def retrieve(state: S) -> S:
             f"[p.{p.payload.get('page','?')}] {p.payload.get('text','')}"
             for p in res.points
         )
+        # Collect entity IDs mentioned across the retrieved chunks,
+        # so the UI can fetch a query-scoped subgraph from Neo4j.
+        ids = []
+        for p in res.points:
+            ids.extend(p.payload.get("entity_ids") or [])
+        # dedupe preserving order
+        seen = set(); dedup = []
+        for x in ids:
+            if x and x not in seen:
+                seen.add(x); dedup.append(x)
+        state["entity_ids"] = dedup
     except Exception as e:
-        state["context"] = f"(no vector hits: {e})"
+        state["context"]    = f"(no vector hits: {e})"
+        state["entity_ids"] = []
     return state
 
 def answer(state: S) -> S:
@@ -83,7 +96,7 @@ app = g.compile()
 
 if __name__ == "__main__":
     q = " ".join(sys.argv[1:]) or "Summarise scenario FM-3 in two sentences."
-    out = app.invoke({"question": q, "context": "", "answer": "", "k": 5})
+    out = app.invoke({"question": q, "context": "", "answer": "", "k": 5, "entity_ids": []})
     print("\n=== ANSWER ===\n")
     print(out["answer"])
     print("\n=== TOP CONTEXT (first 400 chars) ===\n")
