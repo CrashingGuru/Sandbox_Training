@@ -36,29 +36,20 @@ def neo_driver():
     return GraphDatabase.driver(NEO4J_URI, auth=NEO4J_AUTH)
 
 def fetch_subgraph(entity_ids, hops=1, limit=80):
-    """Return (nodes, rels) for the 1-hop neighbourhood of the given entities."""
+    """Return (nodes, rels) for the N-hop neighbourhood of the given entities."""
     if not entity_ids:
         return [], []
     cy = """
     MATCH (n) WHERE n.id IN $ids
-    OPTIONAL MATCH (n)-[r*1..$hops]-(m)
-    WITH collect(DISTINCT n) + collect(DISTINCT m) AS all_nodes,
-         collect(DISTINCT r) AS all_rels
-    RETURN all_nodes AS nodes, all_rels AS rels
+    CALL apoc.path.subgraphAll(n, {maxLevel: $hops, limit: $limit}) YIELD nodes, relationships
+    RETURN nodes, relationships
     """
     with neo_driver().session() as s:
-        res = s.run(cy, ids=entity_ids, hops=hops).single()
+        res = s.run(cy, ids=entity_ids, hops=hops, limit=limit).single()
         if not res:
             return [], []
-        nodes = [n for n in res["nodes"] if n is not None]
-        # flatten list-of-lists of rels from the variable-length match
-        rels = []
-        for rlist in res["rels"]:
-            if rlist is None: continue
-            rels.extend(rlist if isinstance(rlist, list) else [rlist])
-        # dedupe
-        nodes = {n.element_id: n for n in nodes}
-        rels  = {r.element_id: r for r in rels}
+        nodes = {n.element_id: n for n in (res["nodes"] or []) if n is not None}
+        rels  = {r.element_id: r for r in (res["relationships"] or []) if r is not None}
         return list(nodes.values())[:limit], list(rels.values())[: limit * 2]
 
 LABEL_COLOURS = {
