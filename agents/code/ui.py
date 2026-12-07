@@ -13,6 +13,9 @@ Install deps once:
 import time, tempfile
 import streamlit as st
 import streamlit.components.v1 as components
+import sys
+sys.path.insert(0, "/home/itu-user/agents/sla")
+from sla_ui import render as sla_tab
 from pyvis.network import Network
 from neo4j import GraphDatabase
 
@@ -27,8 +30,11 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("UAE Sandbox — Policy Analyst")
-st.caption(f"RAG over Qdrant + Neo4j • {MODEL} • local on RTX 5080")
+tab1, tab2 = st.tabs(["Policy Analyst", "SLA Generator"])
+with tab1:
+	st.caption(f"RAG over Qdrant + Neo4j • {MODEL} • local on RTX 5080")
+with tab2:
+	sla_tab()
 
 # -------- Neo4j helpers --------
 @st.cache_resource

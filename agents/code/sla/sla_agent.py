@@ -96,15 +96,54 @@ def next_prompt(facts: SLAFacts, round_idx: int, user_last: str) -> str:
 
 # ---------------- Fact extraction (structured) -----------------------------
 
-EXTRACT_PROMPT = """Extract any SLA facts mentioned in the user's reply.
-Output STRICT JSON ONLY with the fields you can confidently extract. Use the
-exact field names from the current facts schema. Do NOT invent values.
-Omit a field entirely if the user didn't provide it. For list fields (contacts,
-escalation, signatories, incident_mgmt, etc.) output a list of objects with the
-appropriate keys.
+EXTRACT_PROMPT = """You extract SLA facts from the user's reply and output STRICT JSON ONLY.
+
+Rules:
+- Use EXACT field names from the schema.
+- Omit a field entirely if the user didn't mention it.
+- A bare value (e.g. "Ministry of Justice" with no other context) should map to the
+  FIRST empty field expected in the current round, listed below.
+- For list fields (contacts, escalation, signatories, incident_mgmt, etc.) output
+  a list of objects with the appropriate keys.
+- Do NOT invent values. No prose. No markdown fences. JSON object only.
+
+Current round: {round_key}
+Fields expected in this round (in order):
+{round_fields}
 
 User reply:
+{user_msg}
 """
+
+# Which fields each round is responsible for, in priority order
+ROUND_FIELDS = {
+    "parties": [
+        "service_provider_name", "service_receiver_name",
+        "service_receiver_addr", "recital_provider", "recital_receiver",
+        "service_provider_desc",
+    ],
+    "service": [
+        "service_name", "service_description", "tenant_account",
+    ],
+    "term": [
+        "agreement_date", "effective_date", "initial_term",
+        "post_term_retention_days", "fees_notice_months", "taxes_responsibility_days",
+    ],
+    "commercial": [
+        "include_fees", "currency", "billing_cadence", "payment_terms", "commercial_ref",
+    ],
+    "governance": [
+        "country_name", "breach_notice_window",
+        "mediation_body", "arbitration_body", "arbitration_place", "governing_law",
+    ],
+    "tables": [
+        "incident_mgmt", "problem_mgmt", "request_mgmt",
+        "change_mgmt", "change_levels", "priority", "availability",
+    ],
+    "contacts": [
+        "escalation", "provider_contacts", "receiver_contacts", "signatories",
+    ],
+}
 
 def extract_facts(user_msg: str, facts: SLAFacts, round_idx: int) -> SLAFacts:
     if not user_msg.strip():
@@ -130,12 +169,21 @@ def extract_facts(user_msg: str, facts: SLAFacts, round_idx: int) -> SLAFacts:
         return facts
 
     schema_hint = facts.model_dump_json(indent=2)
+    round_fields = ROUND_FIELDS.get(key, [])
+    # Only list the empty fields so the LLM focuses on what's missing
+    current_dict = facts.model_dump()
+    empty_round_fields = [fld for fld in round_fields
+                          if (current_dict.get(fld) in ("", None, False, []))]
+    fields_block = ", ".join(empty_round_fields) or "(all round fields already filled)"
+
+    prompt_filled = EXTRACT_PROMPT.format(
+        round_key=key, round_fields=fields_block, user_msg=user_msg,
+    )
     messages = [
         {"role": "system", "content":
-            "You are a strict JSON extractor. Only return fields explicitly stated in the user's reply. "
-            "Return {} if nothing to extract. JSON ONLY. No prose.\n\n"
-            "Current facts schema (partial):\n" + schema_hint[:3000]},
-        {"role": "user", "content": EXTRACT_PROMPT + user_msg},
+            "You are a strict JSON extractor. Return {} if nothing to extract. JSON ONLY. No prose.\n\n"
+            "Full facts schema (for field names and types):\n" + schema_hint[:3500]},
+        {"role": "user", "content": prompt_filled},
     ]
     try:
         raw = _llm(messages, temperature=0.0, max_tokens=800, json_mode=True)
@@ -144,6 +192,11 @@ def extract_facts(user_msg: str, facts: SLAFacts, round_idx: int) -> SLAFacts:
         data = json.loads(m.group(0))
     except Exception:
         return facts
+
+    # Fallback: if the LLM returned nothing AND the user reply is a single short
+    # phrase AND the round has exactly one empty required field, assume mapping.
+    if not data and empty_round_fields and len(user_msg.split()) <= 10:
+        data = {empty_round_fields[0]: user_msg.strip()}
 
     # Merge extracted data into facts
     current = facts.model_dump()
