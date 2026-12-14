@@ -27,7 +27,7 @@ from neo4j import GraphDatabase
 
 # --- Config -----------------------------------------------------------
 VLLM    = "http://localhost:8000/v1"
-MODEL   = "Qwen/Qwen2.5-7B-Instruct-AWQ"
+MODEL   = "Qwen/Qwen2.5-32B-Instruct-AWQ"
 TEI     = "http://localhost:8080"
 QDRANT  = "http://localhost:6333"
 COLL    = "docs"

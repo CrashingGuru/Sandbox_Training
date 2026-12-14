@@ -195,7 +195,12 @@ def extract_facts(user_msg: str, facts: SLAFacts, round_idx: int) -> SLAFacts:
 
     # Fallback: if the LLM returned nothing AND the user reply is a single short
     # phrase AND the round has exactly one empty required field, assume mapping.
-    if not data and empty_round_fields and len(user_msg.split()) <= 10:
+    COMMAND_WORDS = {"skip", "next", "review", "generate", "ready", "move on", "advance",
+                     "use defaults", "defaults", "default escalation", "default contacts",
+                     "accept", "yes", "no", "ok"}
+    if (not data and empty_round_fields
+            and len(user_msg.split()) <= 10
+            and user_msg.strip().lower() not in COMMAND_WORDS):
         data = {empty_round_fields[0]: user_msg.strip()}
 
     # Merge extracted data into facts

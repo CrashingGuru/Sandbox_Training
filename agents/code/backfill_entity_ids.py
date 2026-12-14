@@ -15,7 +15,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import PayloadSelector
 
 VLLM   = "http://localhost:8000/v1"
-MODEL  = "Qwen/Qwen2.5-7B-Instruct-AWQ"
+MODEL  = "Qwen/Qwen2.5-32B-Instruct-AWQ"
 QDRANT = "http://localhost:6333"
 COLL   = "docs"
 BATCH  = 64

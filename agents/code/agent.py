@@ -17,7 +17,7 @@ from qdrant_client import QdrantClient
 VLLM   = "http://localhost:8000/v1"
 TEI    = "http://localhost:8080"
 QDRANT = "http://localhost:6333"
-MODEL  = "Qwen/Qwen2.5-7B-Instruct-AWQ"
+MODEL  = "Qwen/Qwen2.5-32B-Instruct-AWQ"
 COLL   = "docs"
 
 llm = ChatOpenAI(
