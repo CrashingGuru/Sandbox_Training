@@ -30,11 +30,15 @@ from fill_simple import fill_bytes
 st.set_page_config(page_title="SLA Generator", layout="centered")
 
 # ---- field list source ----
-DEFAULT_FIELDS_MD = Path(
+DEFAULT_FIELDS_DIR = Path(
     os.environ.get(
-        "SLA_FIELDS_MD",
-        str(Path.home() / "agents" / "sla" / "List_of_SLA_fields.md"),
+        "SLA_FIELDS_DIR",
+        "/home/itu-user/sandbox-stack/Datasets/Sandbox_Training-main/"
+        "Dataset/UAE/PolicyData/additional_files_for_Agreements_agent",
     )
+)
+DEFAULT_FIELDS_FILENAME = os.environ.get(
+    "SLA_FIELDS_MD_NAME", "List_of_SLA_fields.md"
 )
 
 # Accept "|", "->", "=>" as the label/token separator
@@ -44,11 +48,22 @@ _NUM_RE = re.compile(r"^\s*[-\*•]?\s*\d+[\.\)]?\s*")
 
 
 def parse_fields_md(text: str) -> list[dict]:
-    """Return a list of {'label': str, 'token': str|None} in file order."""
+    """Return a list of {'label': str, 'token': str|None} in file order.
+    Skips blank lines, markdown headings, and multi-line HTML comments."""
     out = []
+    in_comment = False
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("#") or line.startswith("<!--"):
+        # Multi-line HTML comment state tracking
+        if in_comment:
+            if "-->" in line:
+                in_comment = False
+            continue
+        if line.startswith("<!--"):
+            if "-->" not in line:
+                in_comment = True
+            continue
+        if not line or line.startswith("#"):
             continue
         line = _NUM_RE.sub("", line)
         if not line:
@@ -64,20 +79,31 @@ def parse_fields_md(text: str) -> list[dict]:
 # ---- load field definitions ----
 st.title("SLA Generator")
 
-fields_path_input = st.sidebar.text_input(
-    "List_of_SLA_fields.md path",
-    value=str(DEFAULT_FIELDS_MD),
-    help="Edit the file to add/remove/rename fields. Reload the page to pick up changes.",
+st.sidebar.subheader("Field list")
+fields_dir_input = st.sidebar.text_input(
+    "Folder",
+    value=str(DEFAULT_FIELDS_DIR),
+    help="Folder scanned for .md files. Edit if your field lists live elsewhere.",
 )
-fields_path = Path(fields_path_input).expanduser()
+fields_dir = Path(fields_dir_input).expanduser()
 
-if not fields_path.exists():
-    st.error(f"Cannot find fields file: {fields_path}")
+if not fields_dir.exists():
+    st.sidebar.error(f"Folder not found: {fields_dir}")
     st.stop()
+
+md_files = sorted(p.name for p in fields_dir.iterdir()
+                  if p.is_file() and p.suffix.lower() in (".md", ".markdown"))
+if not md_files:
+    st.sidebar.error(f"No .md files in {fields_dir}")
+    st.stop()
+
+default_idx = md_files.index(DEFAULT_FIELDS_FILENAME) if DEFAULT_FIELDS_FILENAME in md_files else 0
+chosen = st.sidebar.selectbox("File", md_files, index=default_idx)
+fields_path = fields_dir / chosen
 
 fields = parse_fields_md(fields_path.read_text(encoding="utf-8"))
 if not fields:
-    st.error("No fields found in List_of_SLA_fields.md.")
+    st.error(f"No fields found in {fields_path.name}.")
     st.stop()
 
 missing_token = [f["label"] for f in fields if not f["token"]]
