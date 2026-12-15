@@ -1,225 +1,155 @@
 """
-Streamlit form for the SLA generator — template-based, deterministic.
+SLA Generator — driven by List_of_SLA_fields.md.
 
-No chat, no LLM-in-the-loop. Fill (or upload) the fields, click Generate,
-download the rendered .docx.
+To add, remove or rename a field: edit List_of_SLA_fields.md (no code change
+needed). Each line is:
 
-Upload / download format: Markdown. See `sla_facts.sample.md` for the schema.
+    <number>. <label> | <token-in-docx>
+
+Separator can be `|`, `->` or `=>`. Lines without a token separator are
+treated as a label with the token identical to the label (and a warning is
+shown in the UI).
+
+Workflow:
+  1. Upload a sample SLA (.docx) that contains the tokens listed in the file.
+  2. Fill the fields the .md declares.
+  3. Click Generate — download the filled .docx.
 
 Run:
     streamlit run sla_ui.py --server.address 0.0.0.0 --server.port 8502
 """
-import time
+import datetime as dt
+import os
+import re
 from pathlib import Path
 
 import streamlit as st
-import pandas as pd
 
-from sla_facts import (
-    SLAFacts, is_complete,
-    Contact, EscalationContact, Signatory, TableRow, PriorityRow, AvailabilityRow,
-    default_incident_rows, default_problem_rows, default_request_rows,
-    default_change_rows, default_change_levels,
-    default_priority_rows, default_availability_rows, default_escalation,
+from fill_simple import fill_bytes
+
+st.set_page_config(page_title="SLA Generator", layout="centered")
+
+# ---- field list source ----
+DEFAULT_FIELDS_MD = Path(
+    os.environ.get(
+        "SLA_FIELDS_MD",
+        str(Path.home() / "agents" / "sla" / "List_of_SLA_fields.md"),
+    )
 )
-from fill_template import fill, DEFAULT_TEMPLATE, DEFAULT_OUTPUT_DIR
-from sla_md import facts_to_md, md_to_facts
 
-st.set_page_config(page_title="SLA Generator", layout="wide")
-
-# ---------- state init ----------
-if "facts" not in st.session_state:
-    st.session_state.facts = SLAFacts(
-        incident_mgmt=default_incident_rows(),
-        problem_mgmt=default_problem_rows(),
-        request_mgmt=default_request_rows(),
-        change_mgmt=default_change_rows(),
-        change_levels=default_change_levels(),
-        priority=default_priority_rows(),
-        availability=default_availability_rows(),
-        escalation=default_escalation(),
-        provider_contacts=[Contact() for _ in range(3)],
-        receiver_contacts=[Contact() for _ in range(3)],
-        signatories=[Signatory(party="Service Provider"), Signatory(party="Service Receiver")],
-    )
-if "generated_path" not in st.session_state:
-    st.session_state.generated_path = None
+# Accept "|", "->", "=>" as the label/token separator
+_SEP_RE = re.compile(r"\s*(?:\||->|=>)\s*")
+# Strip "1.", "1)", "- 1 ", etc. from the front
+_NUM_RE = re.compile(r"^\s*[-\*•]?\s*\d+[\.\)]?\s*")
 
 
-# ---------- sidebar ----------
-with st.sidebar:
-    st.title("SLA Generator")
-    st.caption("Template-based. Fill the form, click Generate.")
-
-    st.subheader("Load / Save (Markdown)")
-    upl = st.file_uploader("Upload facts .md", type=["md", "markdown", "txt"], key="upl_md")
-    if upl is not None:
-        try:
-            text = upl.getvalue().decode("utf-8")
-            st.session_state.facts = md_to_facts(text)
-            st.success("Loaded facts from Markdown.")
-        except Exception as e:
-            st.error(f"Could not parse Markdown: {e}")
-
-    # Export current facts as md
-    cur_md = facts_to_md(st.session_state.facts)
-    st.download_button(
-        "Download current facts (.md)",
-        cur_md, file_name="sla_facts.md", mime="text/markdown",
-    )
-
-    # Sample
-    sample_path = Path(__file__).parent / "sla_facts.sample.md"
-    if sample_path.exists():
-        st.download_button(
-            "Download sample .md",
-            sample_path.read_text(encoding="utf-8"),
-            file_name="sla_facts.sample.md",
-            mime="text/markdown",
-        )
-
-    st.divider()
-    st.subheader("Template")
-    st.code(DEFAULT_TEMPLATE)
-    st.caption(f"Output folder: `{DEFAULT_OUTPUT_DIR}`")
-
-    st.divider()
-    if st.button("Reset all fields"):
-        for k in ("facts", "generated_path"):
-            st.session_state.pop(k, None)
-        st.rerun()
-
-
-# ---------- main — form ----------
-st.title("SLA Generator — form")
-
-f = st.session_state.facts
-
-with st.expander("1. Parties and recitals", expanded=True):
-    c1, c2 = st.columns(2)
-    with c1:
-        f.service_provider_name = st.text_input("Service Provider name", f.service_provider_name)
-        f.service_provider_desc = st.text_input("Service Provider description (one line)", f.service_provider_desc)
-        f.recital_provider = st.text_area(
-            "Recital — what the Service Provider does",
-            f.recital_provider, height=70,
-        )
-    with c2:
-        f.service_receiver_name = st.text_input("Service Receiver name", f.service_receiver_name)
-        f.service_receiver_addr = st.text_input("Service Receiver address", f.service_receiver_addr)
-        f.recital_receiver = st.text_area(
-            "Recital — what the Service Receiver does",
-            f.recital_receiver, height=70,
-        )
-
-with st.expander("2. Service and tenant"):
-    f.service_name        = st.text_input("Service name", f.service_name)
-    f.service_description = st.text_area("Service description", f.service_description, height=80)
-    f.tenant_account      = st.text_input("Tenant / account name", f.tenant_account)
-
-with st.expander("3. Term and dates"):
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        f.agreement_date = st.text_input("Agreement date", f.agreement_date, placeholder="DD Month YYYY")
-        f.effective_date = st.text_input("Effective date", f.effective_date, placeholder="DD Month YYYY")
-    with c2:
-        f.initial_term               = st.text_input("Initial term", f.initial_term, placeholder="twelve (12) months")
-        f.post_term_retention_days   = st.text_input("Post-term data retention (days)", f.post_term_retention_days, placeholder="ninety (90)")
-    with c3:
-        f.fees_notice_months         = st.text_input("Fees notice (months)", f.fees_notice_months, placeholder="eighteen (18)")
-        f.taxes_responsibility_days  = st.text_input("Taxes responsibility (days)", f.taxes_responsibility_days, placeholder="thirty (30)")
-
-with st.expander("4. Commercial (optional)"):
-    f.include_fees = st.checkbox("Include Fees and Payment section", value=f.include_fees)
-    if f.include_fees:
-        c1, c2 = st.columns(2)
-        with c1:
-            f.currency        = st.text_input("Currency", f.currency, placeholder="Swiss Francs (CHF)")
-            f.billing_cadence = st.text_input("Billing cadence", f.billing_cadence, placeholder="quarterly in advance")
-        with c2:
-            f.payment_terms   = st.text_input("Payment terms", f.payment_terms, placeholder="thirty (30) days")
-            f.commercial_ref  = st.text_input("Commercial schedule reference", f.commercial_ref)
-
-with st.expander("5. Governance (data residency + dispute resolution)"):
-    c1, c2 = st.columns(2)
-    with c1:
-        f.country_name            = st.text_input("Country (data residency + governing law)", f.country_name, placeholder="the United Arab Emirates")
-        f.breach_notice_window    = st.text_input("Confirmed breach notice window", f.breach_notice_window, placeholder="seventy-two (72) hours")
-        f.governing_law           = st.text_input("Governing law", f.governing_law, placeholder="the laws of the United Arab Emirates")
-    with c2:
-        f.mediation_body          = st.text_input("Mediation body", f.mediation_body, placeholder="Dubai International Arbitration Centre (DIAC)")
-        f.arbitration_body        = st.text_input("Arbitration body", f.arbitration_body, placeholder="DIFC-LCIA Arbitration Centre")
-        f.arbitration_place       = st.text_input("Place of arbitration", f.arbitration_place, placeholder="Dubai, UAE")
-
-
-def _rows_editor(label: str, rows, cols, key: str, row_cls):
-    st.markdown(f"**{label}**")
-    df = pd.DataFrame([{c: getattr(r, c, "") for c in cols} for r in rows])
-    edited = st.data_editor(df, num_rows="dynamic", key=key, use_container_width=True)
+def parse_fields_md(text: str) -> list[dict]:
+    """Return a list of {'label': str, 'token': str|None} in file order."""
     out = []
-    for _, r in edited.iterrows():
-        d = {c: ("" if pd.isna(r[c]) else str(r[c])) for c in cols}
-        if any(d.values()):
-            out.append(row_cls(**d))
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("<!--"):
+            continue
+        line = _NUM_RE.sub("", line)
+        if not line:
+            continue
+        if _SEP_RE.search(line):
+            label, token = _SEP_RE.split(line, maxsplit=1)
+            out.append({"label": label.strip(), "token": token.strip() or None})
+        else:
+            out.append({"label": line, "token": None})
     return out
 
 
-with st.expander("6. Service-level tables (defaults pre-filled — edit or accept)"):
-    f.incident_mgmt   = _rows_editor("Incident Management",  f.incident_mgmt,  ["service_level_area", "sla", "description", "target"], "ed_inc", TableRow)
-    f.problem_mgmt    = _rows_editor("Problem Management",   f.problem_mgmt,   ["service_level_area", "sla", "description", "target"], "ed_prb", TableRow)
-    f.request_mgmt    = _rows_editor("Request Management",   f.request_mgmt,   ["service_level_area", "sla", "description", "target"], "ed_req", TableRow)
-    f.change_mgmt     = _rows_editor("Change Management",    f.change_mgmt,    ["service_level_area", "sla", "description", "target"], "ed_chg", TableRow)
-    f.change_levels   = _rows_editor("Change Management Service Levels", f.change_levels, ["service_level_area", "description", "target"], "ed_chl", TableRow)
-    f.priority        = _rows_editor("Service Priority Levels", f.priority, ["level", "description"], "ed_pri", PriorityRow)
-    f.availability    = _rows_editor("Service Availability Matrix", f.availability, ["service_type", "parameter", "target"], "ed_avl", AvailabilityRow)
+# ---- load field definitions ----
+st.title("SLA Generator")
 
-with st.expander("7. Contacts and signatories"):
-    f.escalation         = _rows_editor("Escalation Matrix", f.escalation, ["level", "name", "email", "phone"], "ed_esc", EscalationContact)
-    f.provider_contacts  = _rows_editor("Service Provider — points of contact", f.provider_contacts, ["name", "designation", "phone", "email"], "ed_prov", Contact)
-    f.receiver_contacts  = _rows_editor("Service Receiver — points of contact", f.receiver_contacts, ["name", "designation", "phone", "email"], "ed_recv", Contact)
-    f.signatories        = _rows_editor("Signatories (first = Provider, second = Receiver)", f.signatories, ["party", "name", "title", "date"], "ed_sig", Signatory)
+fields_path_input = st.sidebar.text_input(
+    "List_of_SLA_fields.md path",
+    value=str(DEFAULT_FIELDS_MD),
+    help="Edit the file to add/remove/rename fields. Reload the page to pick up changes.",
+)
+fields_path = Path(fields_path_input).expanduser()
 
+if not fields_path.exists():
+    st.error(f"Cannot find fields file: {fields_path}")
+    st.stop()
 
-# ---------- generate ----------
-st.divider()
+fields = parse_fields_md(fields_path.read_text(encoding="utf-8"))
+if not fields:
+    st.error("No fields found in List_of_SLA_fields.md.")
+    st.stop()
 
-can_go = is_complete(f)
-if not can_go:
+missing_token = [f["label"] for f in fields if not f["token"]]
+if missing_token:
     st.warning(
-        "Required fields missing: Service Provider / Receiver name, Service name, "
-        "Agreement date, Country, and Post-term retention days."
+        "These fields have no token mapping in `List_of_SLA_fields.md` — "
+        "they will be collected but not substituted into the .docx:\n\n- " +
+        "\n- ".join(missing_token) +
+        "\n\nAdd a token after the label, e.g. `1. Name of service provider | SERVICE PROVIDER`."
     )
 
-cols = st.columns([1, 1, 3])
-with cols[0]:
-    go = st.button("Generate SLA.docx", type="primary", disabled=not can_go, use_container_width=True)
-with cols[1]:
-    st.download_button(
-        "Export filled facts (.md)",
-        facts_to_md(f),
-        file_name="sla_facts.filled.md",
-        mime="text/markdown",
-        use_container_width=True,
-    )
+st.caption(
+    f"Fields loaded from `{fields_path}` ({len(fields)}). "
+    "Edit that file and reload the page to change them."
+)
 
-if go:
-    with st.spinner("Filling template..."):
-        t0 = time.time()
-        out = fill(f)
-        dt = time.time() - t0
-    st.session_state.generated_path = out
-    st.success(f"Generated in {dt:.1f}s: `{out}`")
+# ---- 1. upload ----
+st.subheader("1. Sample SLA")
+upl = st.file_uploader("Upload sample SLA (.docx)", type=["docx"])
 
-if st.session_state.generated_path and Path(st.session_state.generated_path).exists():
-    with open(st.session_state.generated_path, "rb") as fh:
+# ---- 2. dynamic form ----
+st.subheader("2. Fields")
+values: dict[str, str] = {}
+for i, f in enumerate(fields):
+    default = ""
+    low = f["label"].lower()
+    if "date" in low and "agreement" in low:
+        default = dt.date.today().strftime("%d %B %Y")
+    values[f["label"]] = st.text_input(f["label"], default, key=f"fld_{i}")
+
+# ---- 3. generate ----
+st.subheader("3. Generate")
+
+all_filled = all(v.strip() for v in values.values())
+ready = bool(upl is not None and all_filled)
+
+if not ready:
+    st.info("Upload a template and fill every field to enable Generate.")
+
+go = st.button("Generate SLA.docx", type="primary", disabled=not ready)
+
+if go and upl is not None:
+    try:
+        mapping = {
+            f["token"]: values[f["label"]].strip()
+            for f in fields if f["token"]
+        }
+        out_bytes = fill_bytes(upl.getvalue(), mapping)
+
+        # Derive a reasonable filename from any field whose label hints "provider" / "receiver"
+        def _slug(s: str, n=20) -> str:
+            return "".join(c for c in s if c.isalnum())[:n] or "X"
+        sp = sr = ""
+        for f in fields:
+            lab = f["label"].lower()
+            if "provider" in lab and not sp:
+                sp = values[f["label"]]
+            if ("receiver" in lab or "parties" in lab) and not sr:
+                sr = values[f["label"]]
+        stem = f"SLA_{_slug(sp) or 'SP'}_{_slug(sr) or 'SR'}_{dt.date.today():%Y%m%d}.docx"
+
+        st.success("Generated.")
         st.download_button(
             "⬇ Download SLA.docx",
-            fh.read(),
-            file_name=Path(st.session_state.generated_path).name,
+            out_bytes,
+            file_name=stem,
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             use_container_width=True,
         )
+    except Exception as e:
+        st.error(f"Could not generate: {e}")
 
-st.divider()
-with st.expander("Debug — current facts (Markdown rendered)"):
-    st.code(facts_to_md(f), language="markdown")
+# ---- debug / preview ----
+with st.expander("Debug — current field → token mapping"):
+    st.table([{"Label": f["label"], "Token in docx": f["token"] or "(none)"} for f in fields])
